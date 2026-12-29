@@ -1,0 +1,39 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=android --project-name tunes .
+      - name: Enable background audio
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n' for n in ['INTERNET','WAKE_LOCK','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK'])
+          service = '''<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true">
+          <intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter>
+          </service>
+          <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true">
+          <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter>
+          </receiver>
+          '''
+          s = s.replace('<application', perms + '<application', 1)
+          s = s.replace('</application>', service + '</application>')
+          s = s.replace('android:name=".MainActivity"', 'android:name="com.ryanheise.audioservice.AudioServiceActivity"')
+          open(p, 'w').write(s)
+          PY
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tunes-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
